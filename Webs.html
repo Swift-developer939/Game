@@ -1,6 +1,425 @@
-<!DOCTYPE html>
-<html>
-  <head>
-    <h1>hi</h1>
-  </head>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090b18">
+  <link rel="icon" href="data:,">
+  <title>Neon Rift — Arcade Blaster</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #f2f4ff;
+      --muted: #9aa2c8;
+      --cyan: #64f6ff;
+      --pink: #ff5ac8;
+      --panel: rgba(15, 19, 42, .78);
+    }
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #090b18; }
+    body {
+      color: var(--ink);
+      font: 500 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      user-select: none;
+    }
+    button { font: inherit; }
+    #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+    .vignette {
+      position: fixed; inset: 0; pointer-events: none;
+      background: radial-gradient(ellipse at center, transparent 38%, rgba(3, 5, 17, .24) 100%);
+    }
+    .topbar {
+      position: fixed; z-index: 2; top: 20px; left: 22px; right: 22px;
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 16px;
+      pointer-events: none;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand-mark {
+      width: 37px; height: 37px; display: grid; place-items: center;
+      border: 1px solid rgba(100,246,255,.55); border-radius: 12px;
+      color: var(--cyan); font-size: 19px; font-weight: 900;
+      background: rgba(16, 29, 48, .72); box-shadow: 0 0 24px rgba(100,246,255,.16);
+    }
+    .brand-name { font-size: 13px; font-weight: 850; letter-spacing: .19em; }
+    .brand-sub { color: var(--muted); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+    .stats { display: flex; gap: 9px; }
+    .stat {
+      min-width: 90px; padding: 9px 13px 8px; border: 1px solid rgba(159,174,255,.15);
+      border-radius: 12px; background: var(--panel); backdrop-filter: blur(12px);
+    }
+    .stat-label { color: var(--muted); font-size: 9px; letter-spacing: .16em; text-transform: uppercase; }
+    .stat-value { margin-top: 1px; font-size: 19px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+    #score { color: var(--cyan); }
+    #combo { color: #ff8be0; }
+    .bottom-hud {
+      position: fixed; z-index: 2; bottom: 20px; left: 22px; right: 22px;
+      display: flex; justify-content: space-between; align-items: flex-end; gap: 16px;
+      pointer-events: none;
+    }
+    .hud-card { min-width: 150px; padding: 11px 14px; border: 1px solid rgba(159,174,255,.14); border-radius: 12px; background: var(--panel); backdrop-filter: blur(12px); }
+    .hud-label { color: var(--muted); font-size: 9px; letter-spacing: .16em; text-transform: uppercase; }
+    #lives { margin-top: 3px; color: #ff76bd; letter-spacing: .18em; font-size: 17px; }
+    #wave { color: #d7bcff; }
+    .hint { color: rgba(219,225,255,.72); font-size: 11px; text-align: right; line-height: 1.8; text-shadow: 0 1px 5px #090b18; }
+    .hint strong { color: #fff; font-weight: 700; }
+    #crosshair {
+      position: fixed; z-index: 1; left: 50%; top: 50%; width: 26px; height: 26px;
+      transform: translate(-50%, -50%); pointer-events: none; transition: transform .08s ease;
+    }
+    #crosshair::before, #crosshair::after {
+      content: ""; position: absolute; background: rgba(221,252,255,.92);
+      border-radius: 2px; box-shadow: 0 0 8px rgba(100,246,255,.85);
+    }
+    #crosshair::before { width: 2px; height: 8px; top: 0; left: 12px; box-shadow: 0 18px 8px rgba(100,246,255,.85); }
+    #crosshair::after { height: 2px; width: 8px; left: 0; top: 12px; box-shadow: 18px 0 8px rgba(100,246,255,.85); }
+    #crosshair span { position: absolute; width: 3px; height: 3px; left: 11.5px; top: 11.5px; border-radius: 50%; background: var(--cyan); }
+    #crosshair.hit { transform: translate(-50%, -50%) scale(1.42); }
+    #toast {
+      position: fixed; z-index: 3; left: 50%; top: 42%; transform: translate(-50%, 10px);
+      opacity: 0; color: #fff; font-size: clamp(17px, 2.4vw, 27px); font-weight: 900;
+      letter-spacing: .08em; text-shadow: 0 0 20px var(--cyan); pointer-events: none;
+      transition: opacity .16s, transform .16s;
+    }
+    #toast.show { opacity: 1; transform: translate(-50%, 0); }
+    .overlay {
+      position: fixed; z-index: 5; inset: 0; display: grid; place-items: center; padding: 20px;
+      background: radial-gradient(ellipse at center, rgba(10,13,31,.38), rgba(5,7,17,.75));
+      backdrop-filter: blur(5px); transition: opacity .25s ease, visibility .25s ease;
+    }
+    .overlay.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+    .modal {
+      width: min(460px, 100%); padding: 34px 34px 29px; text-align: center;
+      border: 1px solid rgba(134,228,255,.25); border-radius: 22px;
+      background: linear-gradient(150deg, rgba(21,27,57,.95), rgba(11,14,32,.94));
+      box-shadow: 0 30px 100px rgba(0,0,0,.4), inset 0 1px rgba(255,255,255,.06);
+    }
+    .eyebrow { color: var(--cyan); font-size: 10px; font-weight: 800; letter-spacing: .24em; text-transform: uppercase; }
+    h1 { margin: 9px 0 9px; font-size: clamp(36px, 8vw, 56px); line-height: 1; letter-spacing: -.055em; }
+    h1 span { color: var(--cyan); text-shadow: 0 0 28px rgba(100,246,255,.45); }
+    .intro { max-width: 335px; margin: 13px auto 23px; color: #abb2d2; font-size: 13px; }
+    .instructions { display: flex; justify-content: center; gap: 16px; margin: 0 auto 23px; color: #d7dcf7; font-size: 11px; }
+    .key { padding: 3px 7px; border: 1px solid rgba(181,193,255,.23); border-radius: 5px; background: rgba(255,255,255,.05); color: #fff; font-size: 10px; font-weight: 800; }
+    .play {
+      width: 100%; padding: 13px 18px; border: 0; border-radius: 10px; cursor: pointer;
+      color: #07151c; font-weight: 900; letter-spacing: .14em; text-transform: uppercase;
+      background: linear-gradient(105deg, #70f8ff, #87ffd4);
+      box-shadow: 0 6px 26px rgba(100,246,255,.22); transition: filter .15s, transform .15s;
+    }
+    .play:hover { filter: brightness(1.08); transform: translateY(-1px); }
+    .best { margin-top: 16px; color: #939bbd; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
+    .best strong { color: #f5ceff; }
+    @media (max-width: 580px) {
+      .topbar { top: 12px; left: 12px; right: 12px; }
+      .brand { gap: 8px; }
+      .brand-mark { width: 32px; height: 32px; border-radius: 10px; }
+      .brand-name { font-size: 11px; }
+      .brand-sub { font-size: 8px; }
+      .stats { gap: 5px; }
+      .stat { min-width: 67px; padding: 7px 8px; }
+      .stat-value { font-size: 16px; }
+      .bottom-hud { bottom: 12px; left: 12px; right: 12px; }
+      .hud-card { min-width: 110px; padding: 8px 10px; }
+      .hint { font-size: 9px; }
+      .modal { padding: 29px 22px 24px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game" aria-label="Neon Rift arcade game"></canvas>
+  <div class="vignette"></div>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">✦</div>
+      <div><div class="brand-name">NEON RIFT</div><div class="brand-sub">Arcade blaster</div></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="stat-label">Score</div><div id="score" class="stat-value">00000</div></div>
+      <div class="stat"><div class="stat-label">Combo</div><div id="combo" class="stat-value">×1</div></div>
+      <div class="stat"><div class="stat-label">Time</div><div id="time" class="stat-value">60</div></div>
+    </div>
+  </header>
+  <div id="crosshair"><span></span></div>
+  <div id="toast"></div>
+  <footer class="bottom-hud">
+    <div class="hud-card"><div class="hud-label">Shields</div><div id="lives">♥ ♥ ♥</div></div>
+    <div class="hud-card"><div class="hud-label">Sector</div><div id="wave" class="stat-value">01</div></div>
+    <div class="hint"><strong>W A S D</strong> move &nbsp;·&nbsp; <strong>Mouse</strong> aim<br><strong>Click</strong> blast &nbsp;·&nbsp; <strong>Esc</strong> release cursor</div>
+  </footer>
+  <div id="overlay" class="overlay">
+    <section class="modal">
+      <div class="eyebrow">A tiny neon arcade</div>
+      <h1 id="title">NEON <span>RIFT</span></h1>
+      <p id="intro" class="intro">Pop the rogue orbs before they reach you. Chain clean hits, ride the combo, and set a new high score.</p>
+      <div class="instructions"><span><span class="key">WASD</span> move</span><span><span class="key">MOUSE</span> aim</span><span><span class="key">CLICK</span> blast</span></div>
+      <button id="play" class="play">Enter the rift</button>
+      <div class="best">Personal best &nbsp;<strong id="best">00000</strong></div>
+    </section>
+  </div>
+  <script>
+    (() => {
+      "use strict";
+      const canvas = document.getElementById("game");
+      const ctx = canvas.getContext("2d", { alpha: false });
+      const $ = (id) => document.getElementById(id);
+      const ui = { score: $("score"), combo: $("combo"), time: $("time"), lives: $("lives"), wave: $("wave"), overlay: $("overlay"), title: $("title"), intro: $("intro"), play: $("play"), best: $("best"), toast: $("toast"), crosshair: $("crosshair") };
+      const COLORS = ["#64f6ff", "#ff64c8", "#a68bff", "#a3ff75", "#ffc866"];
+      const keys = new Set();
+      const player = { x: 0, y: 1.65, z: 8, yaw: 0, pitch: 0 };
+      let width = innerWidth, height = innerHeight, dpr = 1, focal = 500;
+      let targets = [], particles = [], score = 0, combo = 0, lives = 3, seconds = 60, elapsed = 0, spawnClock = 0, shots = 0, hits = 0, running = false, previous = 0, toastClock = 0, lastShot = 0, shake = 0;
+      let best = 0;
+      try { best = Number(localStorage.getItem("neon-rift-best")) || 0; } catch {}
+      ui.best.textContent = String(best).padStart(5, "0");
+
+      function resize() {
+        dpr = Math.min(devicePixelRatio || 1, 2);
+        width = innerWidth; height = innerHeight;
+        canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+        canvas.style.width = `${width}px`; canvas.style.height = `${height}px`;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        focal = Math.min(width, height) * 0.9;
+      }
+      addEventListener("resize", resize); resize();
+
+      function project(x, y, z) {
+        const dx = x - player.x, dy = y - player.y, dz = z - player.z;
+        const sy = Math.sin(player.yaw), cy = Math.cos(player.yaw);
+        const sp = Math.sin(player.pitch), cp = Math.cos(player.pitch);
+        const vx = dx * cy - dz * sy;
+        const vy = -dx * sy * sp + dy * cp + dz * cy * sp;
+        const vz = dx * sy * cp + dy * sp - dz * cy * cp;
+        if (vz <= .1) return null;
+        return { x: width / 2 + vx * focal / vz, y: height / 2 - vy * focal / vz, z: vz };
+      }
+      function line3(a, b, color, alpha = 1, lineWidth = 1) {
+        const p = project(a[0], a[1], a[2]), q = project(b[0], b[1], b[2]);
+        if (!p || !q) return;
+        ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = lineWidth;
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.globalAlpha = 1;
+      }
+      function drawArena() {
+        const horizon = project(player.x, 0, player.z - 40);
+        const hy = horizon ? horizon.y : height * .48;
+        const sky = ctx.createLinearGradient(0, 0, 0, height);
+        sky.addColorStop(0, "#090b1c"); sky.addColorStop(Math.max(.05, Math.min(.8, hy / height)), "#171735"); sky.addColorStop(1, "#080d1a");
+        ctx.fillStyle = sky; ctx.fillRect(0, 0, width, height);
+        const glow = ctx.createRadialGradient(width / 2, hy, 0, width / 2, hy, Math.max(width, height) * .55);
+        glow.addColorStop(0, "rgba(80,46,143,.2)"); glow.addColorStop(1, "rgba(11,14,31,0)");
+        ctx.fillStyle = glow; ctx.fillRect(0, 0, width, height);
+        ctx.lineWidth = 1;
+        for (let x = -14; x <= 14; x += 2) {
+          line3([x, 0, -30], [x, 0, 35], x === 0 ? "#426b8d" : "#263454", x === 0 ? .55 : .32);
+        }
+        for (let z = -30; z <= 34; z += 2) {
+          line3([-14, 0, z], [14, 0, z], "#283354", .32);
+        }
+        for (const side of [-1, 1]) {
+          line3([side * 14, 0, -30], [side * 14, 8, -30], "#4c3876", .36);
+          line3([side * 14, 8, -30], [side * 14, 8, 35], "#4c3876", .36);
+          line3([side * 14, 0, 35], [side * 14, 8, 35], "#4c3876", .36);
+          for (let y = 2; y <= 8; y += 2) line3([side * 14, y, -30], [side * 14, y, 35], "#39345e", .22);
+          for (let z = -30; z <= 35; z += 5) line3([side * 14, 0, z], [side * 14, 8, z], "#39345e", .22);
+        }
+        const floorGlow = ctx.createLinearGradient(0, hy, 0, height);
+        floorGlow.addColorStop(0, "rgba(56,52,111,0)"); floorGlow.addColorStop(1, "rgba(17,45,68,.22)");
+        ctx.fillStyle = floorGlow; ctx.fillRect(0, hy, width, height - hy);
+      }
+      function drawTarget(target) {
+        const p = project(target.x, target.y, target.z);
+        if (!p) return;
+        const r = Math.max(2, focal * target.radius / p.z);
+        if (p.x < -r * 3 || p.x > width + r * 3 || p.y < -r * 3 || p.y > height + r * 3) return;
+        target.screen = { x: p.x, y: p.y, r, z: p.z };
+        const color = target.color;
+        const aura = ctx.createRadialGradient(p.x, p.y, r * .15, p.x, p.y, r * 2.5);
+        aura.addColorStop(0, color + "66"); aura.addColorStop(1, color + "00");
+        ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(p.x, p.y, r * 2.5, 0, Math.PI * 2); ctx.fill();
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(target.spin);
+        ctx.strokeStyle = color; ctx.globalAlpha = .8; ctx.lineWidth = Math.max(1, r * .07);
+        ctx.beginPath(); ctx.ellipse(0, 0, r * 1.42, r * .38, .48, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore(); ctx.globalAlpha = 1;
+        const sphere = ctx.createRadialGradient(p.x - r * .35, p.y - r * .42, r * .03, p.x, p.y, r);
+        sphere.addColorStop(0, "#ffffff"); sphere.addColorStop(.12, color); sphere.addColorStop(.62, color);
+        sphere.addColorStop(1, "#211c4f");
+        ctx.fillStyle = sphere; ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = color; ctx.globalAlpha = .9; ctx.lineWidth = Math.max(1, r * .06);
+        ctx.beginPath(); ctx.arc(p.x, p.y, r * 1.03, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+        ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.beginPath(); ctx.arc(p.x - r * .27, p.y - r * .33, Math.max(1, r * .1), 0, Math.PI * 2); ctx.fill();
+      }
+      function spawnTarget() {
+        const x = player.x + (Math.random() * 2 - 1) * 9;
+        const z = player.z - 21 - Math.random() * 14;
+        targets.push({
+          x, y: .9 + Math.random() * 4.3, z,
+          vx: (Math.random() - .5) * 1.15, vy: (Math.random() - .5) * .6,
+          vz: 2.2 + Math.random() * 1.5 + Math.min(elapsed / 60, 2.3),
+          radius: .46 + Math.random() * .28,
+          color: COLORS[Math.floor(Math.random() * COLORS.length)],
+          phase: Math.random() * 7, spin: Math.random() * 6
+        });
+      }
+      function burst(target, amount = 14) {
+        for (let i = 0; i < amount; i++) {
+          const a = Math.random() * Math.PI * 2, speed = 1.1 + Math.random() * 4;
+          particles.push({ x: target.x, y: target.y, z: target.z, vx: Math.cos(a) * speed, vy: (Math.random() - .5) * speed, vz: Math.sin(a) * speed, life: .35 + Math.random() * .5, maxLife: .85, color: target.color });
+        }
+      }
+      function shoot() {
+        if (!running || performance.now() - lastShot < 165) return;
+        lastShot = performance.now(); shots++;
+        const candidates = targets.filter(t => t.screen).sort((a, b) => a.screen.z - b.screen.z);
+        const target = candidates.find(t => Math.hypot(t.screen.x - width / 2, t.screen.y - height / 2) < t.screen.r + 11);
+        if (target) {
+          hits++; combo++;
+          const multiplier = Math.min(1 + Math.floor(combo / 4), 8);
+          const centerHit = Math.hypot(target.screen.x - width / 2, target.screen.y - height / 2) < Math.max(5, target.screen.r * .28);
+          score += (centerHit ? 150 : 100) * multiplier;
+          burst(target, centerHit ? 22 : 15);
+          targets.splice(targets.indexOf(target), 1);
+          ui.crosshair.classList.add("hit");
+          setTimeout(() => ui.crosshair.classList.remove("hit"), 90);
+          showToast(centerHit ? `CORE HIT  +${(centerHit ? 150 : 100) * multiplier}` : `+${100 * multiplier}`);
+          shake = centerHit ? 3 : 1.4;
+        } else {
+          combo = 0;
+          particles.push({ x: player.x, y: player.y, z: player.z - 2.5, vx: 0, vy: 0, vz: -1, life: .08, maxLife: .08, color: "#64f6ff" });
+        }
+        updateHud();
+      }
+      function showToast(message) {
+        ui.toast.textContent = message; ui.toast.classList.add("show"); toastClock = .72;
+      }
+      function updateHud() {
+        ui.score.textContent = String(score).padStart(5, "0");
+        ui.combo.textContent = `×${Math.min(1 + Math.floor(combo / 4), 8)}`;
+        ui.lives.textContent = `${"♥ ".repeat(Math.max(0, lives))}${"♡ ".repeat(3 - Math.max(0, lives))}`.trim();
+        ui.wave.textContent = String(1 + Math.floor(elapsed / 15)).padStart(2, "0");
+      }
+      function endGame() {
+        running = false;
+        if (document.pointerLockElement === canvas) document.exitPointerLock();
+        if (score > best) {
+          best = score;
+          try { localStorage.setItem("neon-rift-best", String(best)); } catch {}
+          ui.best.textContent = String(best).padStart(5, "0");
+        }
+        ui.title.innerHTML = score > 0 ? `RIFT <span>CLEARED</span>` : `NEON <span>RIFT</span>`;
+        ui.intro.textContent = `Run complete — ${score.toLocaleString()} points, ${hits} hits from ${shots} blasts. ${shots ? Math.round(hits / shots * 100) : 0}% accuracy.`;
+        ui.play.textContent = "Run it back";
+        ui.overlay.classList.remove("hidden");
+      }
+      function startGame() {
+        score = 0; combo = 0; lives = 3; seconds = 60; elapsed = 0; spawnClock = 0; shots = 0; hits = 0;
+        player.x = 0; player.z = 8; player.yaw = 0; player.pitch = 0;
+        targets = []; particles = []; running = true; previous = performance.now();
+        ui.title.innerHTML = `NEON <span>RIFT</span>`;
+        ui.intro.textContent = "Pop the rogue orbs before they reach you. Chain clean hits, ride the combo, and set a new high score.";
+        ui.play.textContent = "Enter the rift";
+        ui.overlay.classList.add("hidden"); updateHud();
+        for (let i = 0; i < 6; i++) spawnTarget();
+        if (canvas.requestPointerLock) canvas.requestPointerLock();
+      }
+      ui.play.addEventListener("click", startGame);
+      canvas.addEventListener("pointerdown", (event) => {
+        if (event.button === 0) { if (running) shoot(); }
+      });
+      document.addEventListener("mousemove", (event) => {
+        if (!running) return;
+        if (document.pointerLockElement === canvas) {
+          player.yaw += event.movementX * .0024;
+          player.pitch = Math.max(-.72, Math.min(.72, player.pitch - event.movementY * .0021));
+        }
+      });
+      canvas.addEventListener("pointermove", (event) => {
+        if (!running || document.pointerLockElement === canvas || event.pointerType === "touch") return;
+        const rect = canvas.getBoundingClientRect();
+        player.yaw = Math.max(-1.3, Math.min(1.3, ((event.clientX - rect.left) / width - .5) * 1.85));
+        player.pitch = Math.max(-.65, Math.min(.65, -((event.clientY - rect.top) / height - .5) * 1.15));
+      });
+      canvas.addEventListener("touchstart", (event) => {
+        if (!running) return;
+        const touch = event.touches[0];
+        player.yaw = Math.max(-1.3, Math.min(1.3, (touch.clientX / width - .5) * 1.85));
+        player.pitch = Math.max(-.65, Math.min(.65, -(touch.clientY / height - .5) * 1.15));
+        shoot();
+      }, { passive: true });
+      canvas.addEventListener("touchmove", (event) => {
+        if (!running) return;
+        const touch = event.touches[0];
+        player.yaw = Math.max(-1.3, Math.min(1.3, (touch.clientX / width - .5) * 1.85));
+        player.pitch = Math.max(-.65, Math.min(.65, -(touch.clientY / height - .5) * 1.15));
+      }, { passive: true });
+      addEventListener("keydown", (event) => {
+        if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(event.key.toLowerCase())) event.preventDefault();
+        keys.add(event.key.toLowerCase());
+        if (event.key === "Escape" && running && document.pointerLockElement === canvas) document.exitPointerLock();
+      });
+      addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase()));
+      addEventListener("blur", () => keys.clear());
+
+      function update(dt) {
+        elapsed += dt; seconds = Math.max(0, seconds - dt);
+        if (seconds <= 0 || lives <= 0) { endGame(); return; }
+        const speed = 8.5 * dt, forward = Number(keys.has("w") || keys.has("arrowup")) - Number(keys.has("s") || keys.has("arrowdown"));
+        const sideways = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
+        player.x += (Math.cos(player.yaw) * sideways + Math.sin(player.yaw) * forward) * speed;
+        player.z += (Math.sin(player.yaw) * sideways - Math.cos(player.yaw) * forward) * speed;
+        player.x = Math.max(-11, Math.min(11, player.x));
+        player.z = Math.max(-5, Math.min(28, player.z));
+        spawnClock -= dt;
+        const interval = Math.max(.45, 1.45 - elapsed * .012);
+        if (spawnClock <= 0) { spawnTarget(); spawnClock = interval; }
+        for (let i = targets.length - 1; i >= 0; i--) {
+          const t = targets[i]; t.phase += dt * 2.7; t.spin += dt * 1.3;
+          t.x += (t.vx + Math.sin(t.phase) * .48) * dt;
+          t.y += (t.vy + Math.cos(t.phase * .75) * .26) * dt;
+          t.z += t.vz * dt;
+          if (t.z > player.z - 1.2) {
+            targets.splice(i, 1); lives--; combo = 0; shake = 8; showToast("SHIELD HIT"); updateHud();
+          }
+        }
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i]; p.life -= dt;
+          if (p.life <= 0) { particles.splice(i, 1); continue; }
+          p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.vy -= dt * .7;
+        }
+        if (toastClock > 0 && (toastClock -= dt) <= 0) ui.toast.classList.remove("show");
+        updateHud();
+      }
+      function drawParticles() {
+        for (const p of particles) {
+          const point = project(p.x, p.y, p.z);
+          if (!point) continue;
+          const r = Math.max(1, focal * .035 / point.z);
+          ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+          ctx.fillStyle = p.color; ctx.shadowColor = p.color; ctx.shadowBlur = 12;
+          ctx.beginPath(); ctx.arc(point.x, point.y, r, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.globalAlpha = 1; ctx.shadowBlur = 0;
+      }
+      function render(now) {
+        const dt = Math.min(.04, (now - previous) / 1000 || 0);
+        previous = now;
+        if (running) update(dt);
+        ctx.save();
+        if (shake > 0) { ctx.translate((Math.random() - .5) * shake, (Math.random() - .5) * shake); shake *= .82; if (shake < .15) shake = 0; }
+        drawArena();
+        for (const target of targets) target.screen = null;
+        const ordered = targets.slice().sort((a, b) => b.z - a.z);
+        for (const target of ordered) drawTarget(target);
+        drawParticles();
+        ctx.restore();
+        if (running) {
+          ui.time.textContent = String(Math.ceil(seconds)).padStart(2, "0");
+          if (document.pointerLockElement !== canvas) canvas.style.cursor = "crosshair";
+          else canvas.style.cursor = "none";
+        } else {
+          for (const target of targets) target.phase += dt;
+        }
+        requestAnimationFrame(render);
+      }
+      requestAnimationFrame(render);
+    })();
+  </script>
+</body>
 </html>
