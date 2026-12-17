@@ -20,10 +20,10 @@
     body {
       color: var(--ink);
       font: 500 14px/1.45 Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      user-select: none;
+      user-select: none; touch-action: none; -webkit-tap-highlight-color: transparent;
     }
     button { font: inherit; }
-    #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+    #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
     .vignette {
       position: fixed; inset: 0; pointer-events: none;
       background: radial-gradient(ellipse at center, transparent 38%, rgba(3, 5, 17, .24) 100%);
@@ -108,19 +108,57 @@
     .play:hover { filter: brightness(1.08); transform: translateY(-1px); }
     .best { margin-top: 16px; color: #939bbd; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
     .best strong { color: #f5ceff; }
+    #mobile-controls { display: none; }
+    .joystick {
+      position: fixed; z-index: 6; left: max(18px, env(safe-area-inset-left)); bottom: max(34px, env(safe-area-inset-bottom));
+      width: 112px; height: 112px; border: 1px solid rgba(100,246,255,.22); border-radius: 50%;
+      background: rgba(10,14,35,.44); backdrop-filter: blur(7px); touch-action: none;
+      box-shadow: inset 0 0 24px rgba(100,246,255,.07);
+    }
+    .joystick::after {
+      content: ""; position: absolute; width: 46px; height: 46px; left: 32px; top: 32px;
+      border: 1px solid rgba(100,246,255,.7); border-radius: 50%;
+      background: rgba(100,246,255,.16); box-shadow: 0 0 18px rgba(100,246,255,.22);
+      transform: translate(var(--jx, 0px), var(--jy, 0px));
+    }
+    #fire {
+      position: fixed; z-index: 6; right: max(20px, env(safe-area-inset-right)); bottom: max(42px, env(safe-area-inset-bottom));
+      width: 76px; height: 76px; border: 1px solid rgba(255,90,200,.6); border-radius: 50%;
+      color: #fff; font-weight: 900; letter-spacing: .08em; background: rgba(255,90,200,.16);
+      box-shadow: 0 0 26px rgba(255,90,200,.18); touch-action: none;
+    }
+    #fire:active { transform: scale(.94); background: rgba(255,90,200,.32); }
     @media (max-width: 580px) {
-      .topbar { top: 12px; left: 12px; right: 12px; }
-      .brand { gap: 8px; }
+      .topbar { top: max(8px, env(safe-area-inset-top)); left: 8px; right: 8px; align-items: flex-start; }
+      .brand { gap: 6px; }
       .brand-mark { width: 32px; height: 32px; border-radius: 10px; }
       .brand-name { font-size: 11px; }
       .brand-sub { font-size: 8px; }
       .stats { gap: 5px; }
-      .stat { min-width: 67px; padding: 7px 8px; }
-      .stat-value { font-size: 16px; }
-      .bottom-hud { bottom: 12px; left: 12px; right: 12px; }
-      .hud-card { min-width: 110px; padding: 8px 10px; }
-      .hint { font-size: 9px; }
-      .modal { padding: 29px 22px 24px; }
+      .stat { min-width: 58px; padding: 6px 7px; }
+      .stat-label { font-size: 8px; }
+      .stat-value { font-size: 15px; }
+      .bottom-hud { bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; right: 8px; justify-content: flex-end; }
+      .hud-card { min-width: 78px; padding: 6px 8px; }
+      .hud-card:first-child { position: fixed; left: 8px; bottom: max(150px, calc(env(safe-area-inset-bottom) + 140px)); }
+      .hud-card:nth-child(2) { display: none; }
+      .hint { display: none; }
+      .overlay { padding: 10px; }
+      .modal { max-height: calc(100dvh - 20px); overflow-y: auto; padding: 20px 18px 16px; border-radius: 18px; }
+      h1 { font-size: clamp(32px, 13vw, 48px); }
+      .intro { margin: 9px auto 14px; font-size: 12px; }
+      .instructions { display: none; }
+      .play { min-height: 48px; }
+      .best { margin-top: 10px; }
+      #mobile-controls { display: block; }
+      .overlay:not(.hidden) ~ #mobile-controls { display: none; }
+    }
+    @media (max-width: 580px), (pointer: coarse) {
+      #crosshair { display: none; }
+    }
+    @media (hover: none) and (pointer: coarse) {
+      #mobile-controls { display: block; }
+      .overlay:not(.hidden) ~ #mobile-controls { display: none; }
     }
   </style>
 </head>
@@ -145,6 +183,10 @@
     <div class="hud-card"><div class="hud-label">Sector</div><div id="wave" class="stat-value">01</div></div>
     <div class="hint"><strong>W A S D</strong> move &nbsp;·&nbsp; <strong>Mouse</strong> aim<br><strong>Click</strong> blast &nbsp;·&nbsp; <strong>Esc</strong> release cursor</div>
   </footer>
+  <div id="mobile-controls" aria-hidden="true">
+    <div id="joystick" class="joystick"></div>
+    <button id="fire" type="button" aria-label="Fire">FIRE</button>
+  </div>
   <div id="overlay" class="overlay">
     <section class="modal">
       <div class="eyebrow">A tiny neon arcade</div>
@@ -162,8 +204,13 @@
       const ctx = canvas.getContext("2d", { alpha: false });
       const $ = (id) => document.getElementById(id);
       const ui = { score: $("score"), combo: $("combo"), time: $("time"), lives: $("lives"), wave: $("wave"), overlay: $("overlay"), title: $("title"), intro: $("intro"), play: $("play"), best: $("best"), toast: $("toast"), crosshair: $("crosshair") };
+      const joystick = $("joystick");
+      const fireButton = $("fire");
+      const mobile = matchMedia("(hover: none) and (pointer: coarse)").matches || innerWidth <= 580;
       const COLORS = ["#64f6ff", "#ff64c8", "#a68bff", "#a3ff75", "#ffc866"];
       const keys = new Set();
+      const mobileMove = { x: 0, y: 0 };
+      let joystickPointer = null;
       const player = { x: 0, y: 1.65, z: 8, yaw: 0, pitch: 0 };
       let width = innerWidth, height = innerHeight, dpr = 1, focal = 500;
       let targets = [], particles = [], score = 0, combo = 0, lives = 3, seconds = 60, elapsed = 0, spawnClock = 0, shots = 0, hits = 0, running = false, previous = 0, toastClock = 0, lastShot = 0, shake = 0;
@@ -317,7 +364,7 @@
         ui.play.textContent = "Enter the rift";
         ui.overlay.classList.add("hidden"); updateHud();
         for (let i = 0; i < 6; i++) spawnTarget();
-        if (canvas.requestPointerLock) canvas.requestPointerLock();
+        if (!mobile && canvas.requestPointerLock) canvas.requestPointerLock();
       }
       ui.play.addEventListener("click", startGame);
       canvas.addEventListener("pointerdown", (event) => {
@@ -349,6 +396,40 @@
         player.yaw = Math.max(-1.3, Math.min(1.3, (touch.clientX / width - .5) * 1.85));
         player.pitch = Math.max(-.65, Math.min(.65, -(touch.clientY / height - .5) * 1.15));
       }, { passive: true });
+      function updateJoystick(event) {
+        if (joystickPointer !== event.pointerId) return;
+        const rect = joystick.getBoundingClientRect();
+        let dx = event.clientX - (rect.left + rect.width / 2);
+        let dy = event.clientY - (rect.top + rect.height / 2);
+        const limit = rect.width * .34;
+        const distance = Math.hypot(dx, dy);
+        if (distance > limit) { dx = dx / distance * limit; dy = dy / distance * limit; }
+        joystick.style.setProperty("--jx", `${dx}px`);
+        joystick.style.setProperty("--jy", `${dy}px`);
+        mobileMove.x = dx / limit;
+        mobileMove.y = dy / limit;
+      }
+      joystick.addEventListener("pointerdown", (event) => {
+        if (!running) return;
+        joystickPointer = event.pointerId;
+        joystick.setPointerCapture(event.pointerId);
+        updateJoystick(event);
+      });
+      joystick.addEventListener("pointermove", updateJoystick);
+      function resetJoystick(event) {
+        if (joystickPointer !== event.pointerId) return;
+        joystickPointer = null;
+        mobileMove.x = 0;
+        mobileMove.y = 0;
+        joystick.style.setProperty("--jx", "0px");
+        joystick.style.setProperty("--jy", "0px");
+      }
+      joystick.addEventListener("pointerup", resetJoystick);
+      joystick.addEventListener("pointercancel", resetJoystick);
+      fireButton.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        if (running) shoot();
+      });
       addEventListener("keydown", (event) => {
         if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(event.key.toLowerCase())) event.preventDefault();
         keys.add(event.key.toLowerCase());
@@ -360,8 +441,11 @@
       function update(dt) {
         elapsed += dt; seconds = Math.max(0, seconds - dt);
         if (seconds <= 0 || lives <= 0) { endGame(); return; }
-        const speed = 8.5 * dt, forward = Number(keys.has("w") || keys.has("arrowup")) - Number(keys.has("s") || keys.has("arrowdown"));
-        const sideways = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
+        const speed = 8.5 * dt;
+        const keyboardForward = Number(keys.has("w") || keys.has("arrowup")) - Number(keys.has("s") || keys.has("arrowdown"));
+        const keyboardSideways = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
+        const forward = mobile ? -mobileMove.y : keyboardForward;
+        const sideways = mobile ? mobileMove.x : keyboardSideways;
         player.x += (Math.cos(player.yaw) * sideways + Math.sin(player.yaw) * forward) * speed;
         player.z += (Math.sin(player.yaw) * sideways - Math.cos(player.yaw) * forward) * speed;
         player.x = Math.max(-11, Math.min(11, player.x));
